@@ -1,10 +1,13 @@
+import Foundation
 import SwiftUI
 
-/// Startseite wie im Web: Kopf mit Symbolen, Titel, Eingabe mit der einen
-/// Hauptaktion „Anlegen“, letzter Eintrag zwischen Haarlinien, Statistik und
-/// die Einträge nach Tagen.
+/// Startseite wie im Web: Kopf mit Symbolen, Titel und dem Schalter
+/// „Eintragen | Verlauf“. „Eintragen“ zeigt die Eingabe mit der einen
+/// Hauptaktion „Anlegen“, den letzten Eintrag zwischen Haarlinien, Statistik
+/// und die Einträge nach Tagen; „Verlauf“ die Diagramme des Servers.
 struct HomeView: View {
   @StateObject private var model = HomeViewModel()
+  @StateObject private var verlauf = VerlaufModell()
   @Environment(\.scenePhase) private var szenenPhase
 
   @State private var medikamentText = ""
@@ -12,13 +15,15 @@ struct HomeView: View {
   @State private var zeigeZeitwahl = false
   @State private var loeschKandidat: MedEntry?
   @State private var zeigeUndoNachfrage = false
+  /// 0 = Eintragen, 1 = Verlauf (Diagramme).
+  @State private var ansicht = 0
   @FocusState private var eingabeFokussiert: Bool
 
   var body: some View {
     inhalt
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .background(Mh.bg.ignoresSafeArea())
-      .sheet(isPresented: $zeigeEinstellungen, onDismiss: model.datenquelleNeuAufbauen) {
+      .sheet(isPresented: $zeigeEinstellungen, onDismiss: datenquelleNeuAufbauen) {
         SettingsView()
       }
       .sheet(isPresented: $zeigeZeitwahl) {
@@ -54,19 +59,63 @@ struct HomeView: View {
         Text(model.meldung ?? "")
       }
       .task { model.aktualisieren() }
+      // Beim Wechsel der Ansicht die Tastatur schließen.
+      .onChange(of: ansicht) { _ in eingabeFokussiert = false }
       // Rückkehr aus dem Hintergrund: nachladen und dabei die Warteschlange
       // abarbeiten – zwischendurch kann die Verbindung wiedergekommen sein,
       // ohne dass die Wache lief.
       .onChange(of: szenenPhase) { neu in
-        if neu == .active { model.aktualisieren() }
+        if neu == .active {
+          model.aktualisieren()
+          if ansicht == 1 { verlauf.laden() }
+        }
       }
+  }
+
+  /// Lädt die sichtbare Ansicht neu.
+  private func aktualisieren() {
+    if ansicht == 1 {
+      verlauf.laden()
+    } else {
+      model.aktualisieren()
+    }
+  }
+
+  /// Nach dem Schließen der Einstellungen gilt womöglich ein anderer Zugang.
+  private func datenquelleNeuAufbauen() {
+    model.datenquelleNeuAufbauen()
+    verlauf.datenquelleNeuAufbauen()
+    if ansicht == 1 { verlauf.laden() }
   }
 
   // MARK: - Inhalt
 
   @ViewBuilder
   private var inhalt: some View {
-    if model.laedt && model.eintraege.isEmpty && model.fehler == nil {
+    if ansicht == 1 {
+      // Der Verlauf hängt nicht am Stand der Einträge: Er bleibt auch
+      // erreichbar, wenn „Eintragen“ gerade lädt oder einen Fehler zeigt.
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          kopf
+          // Das Laden hängt an der offenen Ansicht, nicht am Tipp auf den
+          // Schalter: Sie lädt beim Erscheinen frisch und verwirft ihren
+          // Stand beim Schließen – ein neuer Eintrag zählt danach sicher mit.
+          MhVerlaufAnsicht(
+            zustand: verlauf.zustand, zeitraeume: VerlaufModell.zeitraeume,
+            zeitraum: $verlauf.zeitraum, onErneut: verlauf.laden
+          )
+          .task { verlauf.laden() }
+          .onDisappear { verlauf.verwerfen() }
+        }
+        .padding(.horizontal, Mh.rand)
+        .padding(.bottom, Mh.abstand8)
+      }
+      .refreshable { verlauf.laden() }
+      .safeAreaInset(edge: .top, spacing: 0) {
+        Color.clear.frame(height: 0).background(Mh.bg)
+      }
+    } else if model.laedt && model.eintraege.isEmpty && model.fehler == nil {
       VStack(alignment: .leading, spacing: 0) {
         kopf
         MhLaden()
@@ -109,17 +158,21 @@ struct HomeView: View {
   }
 
   /// Kopfzeile mit den Symbol-Knöpfen rechts (wie die Web-Kopfzeile), darunter
-  /// der Titel linksbündig.
+  /// der Titel linksbündig und – wie im Web – der Schalter zwischen Eintragen
+  /// und Verlauf.
   private var kopf: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 0) {
         Spacer(minLength: 0)
-        MhSymbolButton("MhRefresh", beschreibung: "Aktualisieren") { model.aktualisieren() }
+        MhSymbolButton("MhRefresh", beschreibung: "Aktualisieren") { aktualisieren() }
         MhSymbolButton("MhSliders", beschreibung: "Einstellungen") { zeigeEinstellungen = true }
       }
       // Symbol bündig mit dem Seitenrand, die Touch-Fläche ragt hinein.
       .padding(.trailing, -Mh.abstand3)
       MhKopf("Medikamenten-Tracker")
+      MhSegmente(optionen: ["Eintragen", "Verlauf"], gewaehlt: $ansicht)
+        .frame(maxWidth: 360)
+        .padding(.bottom, Mh.abstand6)
     }
   }
 
