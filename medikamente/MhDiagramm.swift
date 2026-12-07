@@ -304,10 +304,6 @@ private struct MhDiagrammTipp: View {
             MhPunkt(farbe: zeile.farbe, groesse: 8)
             Text(zeile.name)
               .foregroundStyle(Mh.text)
-              // Lange Namen brechen um, statt mit „…“ abgeschnitten zu werden
-              // (große Schrift: der Hinweis ist dann so breit wie die Zeichenfläche).
-              .lineLimit(nil)
-              .fixedSize(horizontal: false, vertical: true)
             Text(zeile.wert)
               .monospacedDigit()
               .foregroundStyle(Mh.textStrong)
