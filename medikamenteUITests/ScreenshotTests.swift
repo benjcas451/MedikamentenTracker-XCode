@@ -68,8 +68,8 @@ final class ScreenshotTests: XCTestCase {
       guard oeffneVerlauf(app) else { continue }
       if name != "30t" { app.buttons[taste].tap() }
       foto(app, "10-verlauf-\(name)-1")
-      // Große Schrift macht die Seite länger: beim Standard-Zeitraum ganz durchblättern.
-      let seiten = grosseSchrift && name == "30t" ? 6 : (grosseSchrift ? 3 : 2)
+      // Große Schrift macht die Seite länger: einmal mehr blättern.
+      let seiten = grosseSchrift ? 3 : 2
       for seite in 2...(seiten + 1) {
         app.swipeUp()
         foto(app, "10-verlauf-\(name)-\(seite)", warte: 1)
