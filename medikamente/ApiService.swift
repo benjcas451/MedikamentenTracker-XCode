@@ -97,6 +97,16 @@ final class ApiService: NSObject, MedService {
     }
   }
 
+  // MARK: - Verlauf
+
+  /// Rohantwort der Ansicht „Verlauf“ (`GET api.php?action=verlauf&zeitraum=…`,
+  /// JSON nach Verlauf-Vertrag). Unausgepackt, damit die App sie unverändert
+  /// zwischenspeichern kann; der Server rechnet, die App zeichnet nur.
+  func verlaufRoh(zeitraum: String) async throws -> Data {
+    let wert = zeitraum.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    return try await sendeRoh("GET", query: "action=verlauf&zeitraum=\(wert)")
+  }
+
   // MARK: - Transport
 
   private func send(_ method: String, action: String, body: [String: Any]? = nil)
@@ -107,6 +117,19 @@ final class ApiService: NSObject, MedService {
 
   private func send(_ method: String, query: String, body: [String: Any]? = nil)
     async throws -> [String: Any]
+  {
+    let data = try await sendeRoh(method, query: query, body: body)
+    if data.isEmpty { return [:] }
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
+    }
+    return json
+  }
+
+  /// Schickt die Anfrage mit dem Schutz des gewählten Zugangs (mTLS, API-Key,
+  /// Cloudflare Service Token) und liefert den Antworttext eines 2xx.
+  private func sendeRoh(_ method: String, query: String, body: [String: Any]? = nil)
+    async throws -> Data
   {
     guard !baseURL.isEmpty else {
       throw ServiceError(
@@ -157,11 +180,7 @@ final class ApiService: NSObject, MedService {
         message: "Fehler \(http.statusCode): \(Self.meldung(aus: data))",
         statusCode: http.statusCode)
     }
-    if data.isEmpty { return [:] }
-    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
-    }
-    return json
+    return data
   }
 
   /// Zieht `{"error": "..."}` heraus bzw. kürzt eine HTML-Fehlerseite.

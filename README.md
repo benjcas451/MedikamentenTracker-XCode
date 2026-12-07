@@ -18,7 +18,8 @@ Architektur- und Design-Familie).
 |---|---|---|
 | `medikamente` | iPhone-App (SwiftUI, iOS 16+) | `org.dwarftsch.medikamente` |
 | `MedikamenteWatch` | watchOS-App (SwiftUI, watchOS 9+), im App-Bundle eingebettet | `org.dwarftsch.medikamente.watchkitapp` |
-| `medikamenteTests` / `medikamenteUITests` | Test-Templates | — |
+| `medikamenteTests` | Unit-Tests (Ansicht „Verlauf“: Einlesen, Maße, Speicher, Lader, Beispielantworten) | — |
+| `medikamenteUITests` | Bildschirmfotos (`ScreenshotTests`) und Start-Tests | — |
 
 Alle Targets sind bewusst **auf iOS/watchOS beschränkt**
 (`SUPPORTED_PLATFORMS`) — macOS/visionOS wieder zu aktivieren bricht
@@ -74,6 +75,11 @@ iPhone-App starten — sie schiebt den aktuellen Stand per
 
 ## CI / Releases (`.github/workflows/build-ipa.yml`)
 
+`ci.yml` (bei jedem Pull Request und auf `main`) baut die App unsigniert,
+prüft das Bundle und lässt danach die **Unit-Tests** (`medikamenteTests`) im
+iOS-Simulator laufen; ein Lauf, in dem kein Test ausgeführt wurde, gilt als
+Fehler.
+
 Manuell per *workflow_dispatch*: baut eine **unsignierte IPA**
 (inkl. eingebetteter Watch-App) und hängt sie an ein GitHub-Release
 (`v<version>-<run_number>`). Unsignierte IPAs sind **nicht**
@@ -122,6 +128,13 @@ medikamente/                     iPhone-App
   MhTheme.swift                  Minze & Honig 2.0: Rollen hell/dunkel, Figtree, Typo-Skala
   MhBausteine.swift              2.0-Bausteine (Kopf, Buttons, Segmente, Listen, Felder …)
   Bausteine.swift                App-eigene Bausteine (Fokusrand, verdecktes Feld, Datumstexte)
+  MhVerlauf.swift                Ansicht „Verlauf“ (Guide-Baustein, ohne SwiftUI): Modell
+                                 des Verlauf-Vertrags, Leser, Maße, Speicher, Lader
+  MhDiagramm.swift               Ansicht „Verlauf“ (Guide-Baustein, Swift Charts): Balken,
+                                 Kurve, Ring, Legende, Hinweis beim Antippen, Tabelle
+  VerlaufModell.swift            woher die Antwort kommt: Server, Zwischenspeicher oder
+                                 mitgelieferte Beispielantwort (lokaler Modus)
+  Beispiele/medikamente-*.json   erfundene Beispielantworten für den lokalen Modus
   Bildschirmfotos.swift          erfundene Testdaten für die Bildschirmfotos (nur Debug)
   HomeView/HomeViewModel/SettingsView.swift   UI
 MedikamenteWatch/                watchOS-App (read-only Anzeige)
@@ -148,6 +161,42 @@ erkennt das am Host der finalen Antwort (Subdomain von
 `cloudflareaccess.com`) bzw. an einem 403 mit `cf-ray`-Header und meldet es
 als Token-Problem. Die Uhr ist davon nicht betroffen: sie spricht nie selbst
 mit dem Server.
+
+## Ansicht „Verlauf“ (Diagramme)
+
+Seit 2.2.0 wechselt unter dem Titel ein Schalter zwischen **Eintragen** und
+**Verlauf**. „Eintragen“ ist die bisherige Startseite samt Statistik. Der
+Verlauf zeigt für 7 Tage, 30 Tage (Standard), 6 Monate und 1 Jahr die
+Kennzahlen und Diagramme, die auch die Webseite zeigt: Gaben pro Tag
+(gestapelt je Medikament, die fünf häufigsten und „Weitere“) und die Anteile
+je Medikament.
+
+**Der Server rechnet, die App zeichnet nur.** Sie holt
+`GET <Basis>api.php?action=verlauf&zeitraum=7t|30t|6m|1j` (Schutz wie bei
+allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
+des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
+`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
+`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+Durchschnitte und keine Zeitzonenlogik; auch welche Medikamente einzeln
+stehen und was unter „Weitere“ fällt, entscheidet der Server. Nur die
+Prozentanteile im Ring, die Summe im Hinweis und die Achsenskala entstehen
+in der Oberfläche. Kommt später ein Diagramm dazu, ändert sich nur der
+Server. Eine unbekannte Diagrammart wird übersprungen; bei einer anderen
+Vertragsversion steht ein Hinweis, dass die App ein Update braucht.
+
+| Betrieb | Was zu sehen ist |
+|---|---|
+| Server erreichbar | die frische Antwort; sie wird je Zugang (Modus + Basis-URL) und Zeitraum im Caches-Ordner abgelegt |
+| ohne Verbindung | die zuletzt geladene Antwort mit „Stand: … · ohne Verbindung“; wurde der Zeitraum nie geladen, ein Satz und „Erneut versuchen“ |
+| Server lehnt ab (400, 401 …) | die Fehlermeldung, kein alter Stand |
+| lokaler Modus (SQLite) | eine fest mitgelieferte, erfundene Beispielantwort, als „Beispieldaten“ gekennzeichnet – bewusst keine zweite Rechenlogik in der App |
+
+Der Verlauf lädt beim Öffnen der Ansicht frisch und verwirft seinen Stand
+beim Schließen; ein neuer Eintrag zählt danach sicher mit.
+`MhVerlauf.swift` und `MhDiagramm.swift` sind Bausteine des Design-Guides
+(wie `MhTheme.swift`/`MhBausteine.swift`) und enthalten nichts
+Medikamenten-Spezifisches; app-eigen ist nur `VerlaufModell.swift`. Die
+Uhr-App hat keine Verlauf-Ansicht.
 
 ## Offline-Betrieb
 
@@ -221,6 +270,7 @@ liegen unter `<Basis-URL>api.php`. Alle Antworten JSON.
 | `POST api.php?action=add` | Eintrag anlegen: `{"medikament": "...", "time": "<ISO8601, optional>"}` |
 | `POST api.php?action=delete` | Eintrag löschen: `{"id": 42}` |
 | `POST api.php?action=undo_last` | letzten Eintrag löschen (404 = keiner vorhanden) |
+| `GET api.php?action=verlauf&zeitraum=7t\|30t\|6m\|1j` | fertig gerechnete Diagramme der Ansicht „Verlauf“ (Verlauf-Vertrag, Version 1); 400 bei unbekanntem Zeitraum |
 
 Eintrag: `id`, `medikament` (Freitext), `time` (ISO 8601). Fehler:
 `{"error": "..."}` mit passendem HTTP-Status. Die lokale Tabelle
@@ -310,7 +360,10 @@ oder manuell) startet `ScreenshotTests` im Simulator, hell/dunkel und mit
 normaler bzw. großer Schrift, und legt die Bilder als Artefakt
 „bildschirmfotos“ ab. Die App läuft dabei mit `-MhBildschirmfotos 1` im
 lokalen Modus auf einer eigenen Datenbank mit erfundenen Einträgen (nur
-Debug-Builds).
+Debug-Builds). Für die Ansicht „Verlauf“ reicht der Test zusätzlich
+erfundene Antworten herein (Leerzustand, anderes Format, Stand ohne
+Verbindung, Fehler) – siehe `medikamente/Bildschirmfotos.swift`. Vor den
+Fotos laufen im selben Workflow die Unit-Tests.
 
 ## Sicherheit / was nie ins Repo darf
 
