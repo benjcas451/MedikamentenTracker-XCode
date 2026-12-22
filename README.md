@@ -175,8 +175,9 @@ je Medikament.
 `GET <Basis>api.php?action=verlauf&zeitraum=7t|30t|6m|1j` (Schutz wie bei
 allen anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge
 des Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
-`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
-`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+`data-6`). Format: „Verlauf-Vertrag“, Version 1
+([`docs/verlauf-vertrag.md`](docs/verlauf-vertrag.md)).
+In der App gibt es keine Bündelung, keine
 Durchschnitte und keine Zeitzonenlogik; auch welche Medikamente einzeln
 stehen und was unter „Weitere“ fällt, entscheidet der Server. Nur die
 Prozentanteile im Ring, die Summe im Hinweis und die Achsenskala entstehen
@@ -275,6 +276,24 @@ liegen unter `<Basis-URL>api.php`. Alle Antworten JSON.
 Eintrag: `id`, `medikament` (Freitext), `time` (ISO 8601). Fehler:
 `{"error": "..."}` mit passendem HTTP-Status. Die lokale Tabelle
 `entries(id, medikament, time)` spiegelt exakt dieses Modell.
+
+Die App nutzt alle Aufrufe außer `last`; der ist für andere Programme da (z. B. Home Assistant).
+Grenzen des Servers: `medikament` nicht leer und höchstens 200 Zeichen, `limit` 1 bis 1000.
+
+### Eigenen Server einrichten
+
+Die Server-Seite gehört nicht zu diesem Repo. Wer einen eigenen Server betreiben will, braucht HTTPS, PHP und
+MariaDB/MySQL, diese Tabelle und eine `api.php`, die die Aufrufe oben beantwortet und den Header `X-API-Key`
+prüft (sonst `401`). Dieselbe Anleitung steht in der App unter Einstellungen → „Aufbau API“ und
+„Aufbau Datenbank“.
+
+```sql
+CREATE TABLE entries (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  medikament VARCHAR(200) NOT NULL,
+  time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP  -- UTC
+) CHARACTER SET utf8mb4;
+```
 
 ## Sicherung & Gerätewechsel
 
